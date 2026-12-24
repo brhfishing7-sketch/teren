@@ -40,12 +40,13 @@ h2{font-size:26px;margin:0;flex:1}h3{margin:26px 0 6px;font-size:19px}.item{padd
 <div id="map" aria-label="Karta"></div><div class="cross" aria-hidden="true"></div>
 <form class="top" id="trazi"><input id="mjesto" type="search" aria-label="Traži mjesto" placeholder="Traži mjesto" autocomplete="off"><button aria-label="Traži"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></svg></button></form>
 <div class="side"><button id="snimi" aria-pressed="false" aria-label="Snimaj kuda hodam"><svg viewBox="0 0 24 24"><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><path d="M7 19h8a4 4 0 0 0 0-8H9a3 3 0 0 1 0-6h8"/></svg></button><button id="gdje" aria-pressed="false" aria-label="Gdje sam"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button></div>
+<div id="ucitava" class="soft" role="status" style="position:absolute;z-index:500;left:10px;top:calc(66px + env(safe-area-inset-top));background:var(--bg);border-radius:10px;padding:6px 12px" hidden>Izoštravam sliku…</div>
 <div class="msg" id="msg" role="status" hidden></div>
 </div>
 <div class="bar">
-<div class="row" id="podloga" role="group" aria-label="Podloga"><button data-p="sat">Satelit</button><button data-p="osm">Karta</button></div>
+<div class="row" id="podloga" role="group" aria-label="Podloga"><button data-p="ni">Samo lidar</button><button data-p="sat">Satelit</button><button data-p="osm">Karta</button></div>
 <div class="row" id="vrste" role="group" aria-label="Vrsta lidara"><button data-v="arh">Lidar arheološki</button><button data-v="obi">Lidar obični</button></div>
-<label class="row"><span>Lidar</span><input id="jacina" type="range" min="0" max="100" aria-label="Jačina lidara"><span id="posto" style="width:3.2em;text-align:right"></span></label>
+<label class="row" id="red-j"><span>Lidar</span><input id="jacina" type="range" min="0" max="100" aria-label="Jačina lidara"><span id="posto" style="width:3.2em;text-align:right"></span></label>
 <label class="row"><span>Oštrina</span><input id="kontrast" type="range" min="100" max="350" aria-label="Oštrina reljefa na lidaru"></label>
 <div class="row"><button class="main" id="novi">Označi nalaz</button><button id="lista">Nalazi</button><button id="vise" style="flex:.6">Više</button></div>
 </div></div>
@@ -81,15 +82,16 @@ navigator.storage?.persist?.().catch(()=>{});
 // Karta
 const v=get('pogled',{c:[46.12,14.82],z:9}),map=L.map('map',{zoomControl:false,maxZoom:20,minZoom:7}).setView(v.c,v.z);
 const G='https://ipi.eprostor.gov.si/wms-si-gurs-dts/wms',A='https://lidar.zrc-sazu.si/geoserver/ows',w=(layers,format,z,url=G)=>{const t=L.tileLayer.wms(url,{layers,format,transparent:format==='image/png',version:'1.1.1',tileSize:512,maxZoom:20,zIndex:z,attribution:url===G?'GURS':'ZRC SAZU, CC BY 4.0'});
- // Na oštrom ekranu telefona traži dvostruko više detalja
- if(devicePixelRatio>1){const g=t.getTileUrl;t.getTileUrl=c=>g.call(t,c).replace(/\b(width|height)=512\b/gi,'$1=1024')}return t};
+ // Traži onoliko detalja koliko ekran telefona može pokazati
+ const oz=z===2?Math.min(3,Math.ceil(devicePixelRatio)):Math.min(2,Math.ceil(devicePixelRatio)),g=t.getTileUrl;t.getTileUrl=c=>g.call(t,c).replace(/\b(width|height)=512\b/gi,'$1='+512*oz)+(url===A?'&interpolations=bicubic':'');return t};
 const base={sat:w('SI.GURS.ZPDZ:DOF025_3857','image/jpeg',1),osm:L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,maxNativeZoom:19,zIndex:1,attribution:'© OpenStreetMap'})},lidari={arh:w('ALS_Europe:CFVGS_DFM_05m_CVAT','image/png',2,A),obi:w('SI.GURS.ZPDZ:LIDAR','image/png',2)};
 let vrsta=get('vrsta','arh');if(!lidari[vrsta])vrsta='arh';let lidar=lidari[vrsta];
-let pod=get('podloga','sat'),jac=get('jacina',70),kon=get('kontrast2',115);if(!base[pod])pod='sat';
-function sloj(){for(const k in base)k===pod?base[k].addTo(map):base[k].remove();lidar=lidari[vrsta];for(const k in lidari)if(k!==vrsta)lidari[k].remove();lidar.addTo(map).setOpacity(jac/100);set('vrsta',vrsta);document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===vrsta));lidar.getContainer().style.filter='contrast('+kon/100+')';$('kontrast').value=kon;set('kontrast2',kon);$('jacina').value=jac;$('posto').textContent=jac+'%';document.querySelectorAll('[data-p]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===pod));set('podloga',pod);set('jacina',jac)}
-$('podloga').onclick=e=>{const p=e.target.dataset.p;if(p){pod=p;sloj()}};$('vrste').onclick=e=>{const p=e.target.dataset.v;if(p){vrsta=p;if(jac<20)jac=70;sloj()}};$('jacina').oninput=e=>{jac=+e.target.value;sloj()};$('kontrast').oninput=e=>{kon=+e.target.value;sloj()};sloj();
+let pod=get('podloga2','ni'),jac=get('jacina2',100),kon=get('kontrast2',115);if(!base[pod])pod='ni';
+function sloj(){for(const k in base)k===pod?base[k].addTo(map):base[k].remove();lidar=lidari[vrsta];for(const k in lidari)if(k!==vrsta)lidari[k].remove();lidar.addTo(map).setOpacity(pod==='ni'?1:jac/100);$('red-j').hidden=pod==='ni';set('vrsta',vrsta);document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===vrsta));lidar.getContainer().style.filter='contrast('+kon/100+')';$('kontrast').value=kon;set('kontrast2',kon);$('jacina').value=jac;$('posto').textContent=jac+'%';document.querySelectorAll('[data-p]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===pod));set('podloga2',pod);set('jacina2',jac)}
+$('podloga').onclick=e=>{const p=e.target.dataset.p;if(p){pod=p;if(p!=='ni'&&jac>70)jac=60;sloj()}};$('vrste').onclick=e=>{const p=e.target.dataset.v;if(p){vrsta=p;if(jac<20)jac=70;sloj()}};$('jacina').oninput=e=>{jac=+e.target.value;sloj()};$('kontrast').oninput=e=>{kon=+e.target.value;sloj()};sloj();
 L.control.scale({imperial:false,position:'bottomleft'}).addTo(map);
 map.on('moveend',()=>{const c=map.getCenter();set('pogled',{c:[c.lat,c.lng],z:map.getZoom()})});
+for(const k in lidari)lidari[k].on('loading',()=>$('ucitava').hidden=false).on('load',()=>$('ucitava').hidden=true);
 let greska=0;for(const k in lidari)lidari[k].on('tileerror',()=>{if(Date.now()-greska>30000){greska=Date.now();say(navigator.onLine?'Lidar trenutno ne odgovara. Pokušaj malo kasnije.':'Nema interneta. Vidiš samo spremljene dijelove.')}});
 // Lokacija i staza
 let watch=null,prati=false,ja=null,tacka=null,krug=null,staza=null,linija=null,lock=null;
